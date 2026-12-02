@@ -26,7 +26,7 @@ Source = "https://github.com/jku/keylet"
 
 [dependency-groups]
 dev = [
-    "mypy",
+    "ty",
     "pytest",
     "ruff",
     "zizmor",
@@ -64,23 +64,6 @@ ignore = [
     "SLF001", # Private member access is ok in tests
     "ARG002", # Unused method argument (common with mocks)
 ]
-
-[tool.mypy]
-python_version = "3.10"
-pretty = true
-strict = true
-strict_equality = true
-disallow_any_unimported = true
-disallow_untyped_calls = true
-disallow_untyped_defs = true
-warn_redundant_casts = true
-warn_return_any = true
-warn_unreachable = true
-warn_unused_ignores = true
-
-[[tool.mypy.overrides]]
-module = ["serial", "serial.*"]
-ignore_missing_imports = true
 
 [tool.pytest]
 markers = [

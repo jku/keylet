@@ -59,7 +59,7 @@ def _test_signer() -> TKeySign:
 @pytest.fixture(scope="module", autouse=True)
 def mock_mldsa_app_name() -> Generator[None, None, None]:
     old_name = keylet.tkey_sign._MLDSA_APP_NAME
-    keylet.tkey_sign._MLDSA_APP_NAME = ("tk1", "pqnt")
+    keylet.tkey_sign._MLDSA_APP_NAME = ("tk1", "pqnt")  # type: ignore[ty:invalid-assignment]
     yield
     keylet.tkey_sign._MLDSA_APP_NAME = old_name
 
