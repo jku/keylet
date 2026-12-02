@@ -33,8 +33,8 @@ jobs:
       - name: Ruff format
         run: uv run ruff format --check .
 
-      - name: Mypy
-        run: uv run mypy .
+      - name: Ty
+        run: uv run ty check .
 
       - name: Zizmor
         run: uv run zizmor .
