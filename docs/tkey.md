@@ -6,6 +6,8 @@ This page documents the lower-level protocol, framing classes, and exception hie
 
 ::: keylet.tkey.TKey
 
+::: keylet.tkey.TKeyDevice
+
 ## Protocol Structures
 
 ::: keylet.tkey.Cmd

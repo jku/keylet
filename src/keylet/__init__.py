@@ -3,9 +3,11 @@
 
 from keylet.tkey import (
     TKeyAppError,
+    TKeyDevice,
     TKeyDeviceBusyError,
     TKeyError,
     TKeyIOError,
+    TKeyMultipleDevicesError,
     TKeyNOKError,
     TKeyNotFoundError,
     TKeyNotInFirmwareModeError,
@@ -17,9 +19,11 @@ from keylet.tkey_sign import SignApp, TKeySign
 __all__ = [
     "SignApp",
     "TKeyAppError",
+    "TKeyDevice",
     "TKeyDeviceBusyError",
     "TKeyError",
     "TKeyIOError",
+    "TKeyMultipleDevicesError",
     "TKeyNOKError",
     "TKeyNotFoundError",
     "TKeyNotInFirmwareModeError",

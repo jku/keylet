@@ -74,11 +74,17 @@ def device_signer() -> Generator[TKeySign, None, None]:
 @pytest.mark.device
 def test_device_connections() -> None:
     """Device can be connected to several times, but not concurrently"""
-    with _test_signer():
-        pass
+    with _test_signer() as signer:
+        serial_number = signer.serial_number
 
     with _test_signer():
         pass
+
+    if serial_number is not None:
+        binary = TEST_BIN_PATH.read_bytes()
+        test_app = SignApp(binary, 3, ("tk1", "pqnt"), 2420, 1312)
+        with TKeySign(test_app, serial_number=serial_number) as by_serial:
+            assert by_serial.serial_number == serial_number
 
     with _test_signer(), pytest.raises(TKeyDeviceBusyError, match=" is busy"):
         _test_signer()
