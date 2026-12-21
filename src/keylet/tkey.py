@@ -106,12 +106,29 @@ class FwCmd:
 Self = TypeVar("Self", bound="TKey")
 
 
+@dataclass(frozen=True)
+class TKeyDevice:
+    """Information about a connected TKey USB serial device.
+
+    Attributes:
+        device: Serial port path (e.g., `/dev/ttyACM0`).
+        serial_number: USB serial number string if exposed by the device.
+    """
+
+    device: str
+    serial_number: str | None = None
+
+
 class TKeyError(Exception):
     """Base class for TKey errors."""
 
 
 class TKeyNotFoundError(TKeyError):
     """A TKey device was not found"""
+
+
+class TKeyMultipleDevicesError(TKeyError):
+    """Raised when multiple TKey devices match and selection is ambiguous."""
 
 
 class TKeyDeviceBusyError(TKeyError):
@@ -154,45 +171,101 @@ class TKey:
     * [Framing protocol](https://dev.tillitis.se/protocol/#framing-protocol)
     """
 
-    def __init__(self, device: str | None) -> None:
+    def __init__(
+        self,
+        device: str | None = None,
+        *,
+        serial_number: str | None = None,
+    ) -> None:
         """Initialize serial connection to TKey device.
 
         Args:
             device: Optional serial port path (e.g., `/dev/ttyACM0`). If None,
                 the port is auto-detected.
+            serial_number: Optional USB serial number to select a specific TKey
+                device.
 
         Raises:
-            TKeyNotFoundError: If no TKey device is found.
+            TKeyNotFoundError: If no matching TKey device is found.
+            TKeyMultipleDevicesError: If multiple TKey devices match and no
+                unique device or serial_number was given.
             TKeyError: If the serial connection fails to open.
         """
 
         self._conn: SerialConnection | None = None
         self._fid = 0
 
-        port = self._find_device(device)
-        self._conn = self._get_connection(port, baudrate=62500, timeout=5.0)
+        tkey_device = self._find_device(device, serial_number)
+        self.device: str = tkey_device.device
+        self.serial_number: str | None = tkey_device.serial_number
+        self._conn = self._get_connection(
+            tkey_device.device, baudrate=62500, timeout=5.0
+        )
         try:
             self._conn.reset_input_buffer()
         except OSError as e:
             self.disconnect()
-            raise TKeyError(f"Failed to reset input buffer on {port}") from e
+            raise TKeyError(
+                f"Failed to reset input buffer on {tkey_device.device}"
+            ) from e
 
     @staticmethod
-    def _find_device(device_path: str | None) -> str:
-        """Discover TKey device serial port using pyserial."""
-
+    def list_devices() -> list[TKeyDevice]:
+        """Discover connected TKey USB serial devices using pyserial."""
         ports = list_ports.comports()
-        devices: list[str] = sorted(
-            p.device for p in ports if p.vid == TKEY_USB_VID and p.pid == TKEY_USB_PID
+        return sorted(
+            (
+                TKeyDevice(p.device, p.serial_number)
+                for p in ports
+                if p.vid == TKEY_USB_VID and p.pid == TKEY_USB_PID
+            ),
+            key=lambda d: d.device,
         )
 
-        if device_path is None:
-            if not devices:
-                raise TKeyNotFoundError("No TKey devices found")
-            device_path = devices[0]
-        elif device_path not in devices:
-            raise TKeyNotFoundError(f"TKey device {device_path} not found")
-        return device_path
+    @classmethod
+    def _find_device(
+        cls, device_path: str | None, serial_number: str | None = None
+    ) -> TKeyDevice:
+        """Select a single connected TKey device by path and/or serial number."""
+        devices = cls.list_devices()
+
+        if device_path is not None:
+            matches = [d for d in devices if d.device == device_path]
+            if not matches:
+                raise TKeyNotFoundError(f"TKey device {device_path} not found")
+            if serial_number is not None and matches[0].serial_number != serial_number:
+                raise TKeyNotFoundError(
+                    f"TKey device {device_path} does not match serial number "
+                    f"{serial_number}"
+                )
+            return matches[0]
+
+        if serial_number is not None:
+            matches = [d for d in devices if d.serial_number == serial_number]
+            if not matches:
+                available = [d.serial_number for d in devices if d.serial_number]
+                found_str = f" (found: {', '.join(available)})" if available else ""
+                raise TKeyNotFoundError(
+                    f"TKey with serial number {serial_number} not found{found_str}"
+                )
+            if len(matches) > 1:
+                raise TKeyMultipleDevicesError(
+                    f"Multiple TKey devices found with serial number {serial_number}"
+                )
+            return matches[0]
+
+        if not devices:
+            raise TKeyNotFoundError("No TKey devices found")
+        if len(devices) > 1:
+            found = ", ".join(
+                f"{d.device} ({d.serial_number})" if d.serial_number else d.device
+                for d in devices
+            )
+            raise TKeyMultipleDevicesError(
+                f"Multiple TKey devices found ({found}); "
+                "specify device or serial_number"
+            )
+        return devices[0]
 
     def _get_connection(
         self, port: str, baudrate: int, timeout: float

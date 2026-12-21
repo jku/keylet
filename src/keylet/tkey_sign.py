@@ -230,6 +230,7 @@ class TKeySign(TKey):
         secret: str | None = None,
         *,
         require_firmware_mode: bool = False,
+        serial_number: str | None = None,
     ) -> None:
         """Initialize the TKey signing client.
 
@@ -246,16 +247,20 @@ class TKeySign(TKey):
                 for key derivation.
             require_firmware_mode: If True, fail if the device is not in firmware
                 mode instead of attempting to use an already running application.
+            serial_number: Optional USB serial number to select a specific TKey
+                device.
 
         Raises:
-            TKeyNotFoundError: If the TKey device cannot be found.
+            TKeyNotFoundError: If no matching TKey device can be found.
+            TKeyMultipleDevicesError: If multiple TKey devices match and selection
+                is ambiguous.
             TKeyNotInFirmwareModeError: when require_firmware_mode is set and the
                 device is not in firmware mode.
             TKeyUnexpectedAppError: If loading the application fails or the device is
                 running a mismatched application.
             TKeyError: For other connection or initialization failures.
         """
-        super().__init__(device)
+        super().__init__(device, serial_number=serial_number)
         self.key_size = app.key_size
         self.sig_size = app.sig_size
         self.name = app.name
