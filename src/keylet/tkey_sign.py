@@ -221,6 +221,10 @@ class TKeySign(TKey):
     [tkey-pq-device-signer protocol](https://github.com/tillitis/tkey-pq-device-signer)
     but is also compatible with the
     [tkey-device-signer protocol](https://github.com/tillitis/tkey-device-signer).
+
+    Attributes:
+        device: Connected serial port path (e.g., `/dev/ttyACM0`).
+        serial_number: USB serial number of the connected device, if exposed.
     """
 
     def __init__(
@@ -237,7 +241,13 @@ class TKeySign(TKey):
         If the TKey device is in firmware mode, this will automatically load the
         application binary. If the device is already running an application (and
         require_firmware_mode is not set), verifies that the running application
-        matches the expected name and version.
+        matches the expected name and version. If both `device` and
+        `serial_number` are given, verifies that the device at that path has
+        the expected USB serial number.
+
+        Note that USB serial number is purely a user experience helper and not
+        an authentication mechanism: `get_pubkey()` is still the only way to
+        ensure correct key is being used.
 
         Args:
             app: The SignApp configuration containing the binary and metadata.

@@ -12,6 +12,13 @@ This page documents the classes used for signing payloads with the Tillitis TKey
 ## TKey Signer Client
 
 ::: keylet.TKeySign
+    options:
+      inherited_members:
+        - list_devices
+
+## Device Information
+
+::: keylet.TKeyDevice
 
 ## Device Application Configuration
 

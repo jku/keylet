@@ -166,6 +166,10 @@ class TKey:
     It implements the Firmware protocol and provides serial IO as well
     as some helpers for the actual application implementation.
 
+    Attributes:
+        device: Connected serial port path (e.g., `/dev/ttyACM0`).
+        serial_number: USB serial number of the connected device, if exposed.
+
     Links:
 
     * [Framing protocol](https://dev.tillitis.se/protocol/#framing-protocol)
@@ -178,6 +182,9 @@ class TKey:
         serial_number: str | None = None,
     ) -> None:
         """Initialize serial connection to TKey device.
+
+        If both `device` and `serial_number` are given, verifies that the
+        device at that path has the expected USB serial number.
 
         Args:
             device: Optional serial port path (e.g., `/dev/ttyACM0`). If None,
@@ -211,11 +218,18 @@ class TKey:
 
     @staticmethod
     def list_devices() -> list[TKeyDevice]:
-        """Discover connected TKey USB serial devices using pyserial."""
+        """Discover connected TKey USB serial devices.
+
+        Enumerates connected TKey devices. This method exists to enable better
+        user experience for key selection.
+
+        Returns:
+            List of connected TKeyDevices.
+        """
         ports = list_ports.comports()
         return sorted(
             (
-                TKeyDevice(p.device, p.serial_number)
+                TKeyDevice(p.device, p.serial_number or None)
                 for p in ports
                 if p.vid == TKEY_USB_VID and p.pid == TKEY_USB_PID
             ),
@@ -236,7 +250,7 @@ class TKey:
             if serial_number is not None and matches[0].serial_number != serial_number:
                 raise TKeyNotFoundError(
                     f"TKey device {device_path} does not match serial number "
-                    f"{serial_number}"
+                    f"{serial_number!r}"
                 )
             return matches[0]
 
@@ -246,11 +260,13 @@ class TKey:
                 available = [d.serial_number for d in devices if d.serial_number]
                 found_str = f" (found: {', '.join(available)})" if available else ""
                 raise TKeyNotFoundError(
-                    f"TKey with serial number {serial_number} not found{found_str}"
+                    f"TKey with serial number {serial_number!r} not found{found_str}"
                 )
             if len(matches) > 1:
+                found = ", ".join(d.device for d in matches)
                 raise TKeyMultipleDevicesError(
-                    f"Multiple TKey devices found with serial number {serial_number}"
+                    f"Multiple TKey devices found with serial number "
+                    f"{serial_number!r} ({found}); specify device"
                 )
             return matches[0]
 

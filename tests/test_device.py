@@ -13,6 +13,7 @@ from keylet.tkey import (
     APP_MAXSIZE,
     TKey,
     TKeyAppError,
+    TKeyDevice,
     TKeyDeviceBusyError,
     TKeyNotFoundError,
 )
@@ -25,7 +26,7 @@ from keylet.tkey_sign import SignApp, SignCmd, TKeySign
 TEST_BIN_PATH = Path(__file__).parent / "resources" / "app_no_touch.bin"
 
 
-def _test_signer() -> TKeySign:
+def _test_signer(serial_number: str | None = None) -> TKeySign:
     if not TEST_BIN_PATH.exists():
         pytest.fail(f"Test binary not found at {TEST_BIN_PATH}")
 
@@ -34,7 +35,7 @@ def _test_signer() -> TKeySign:
     passphrase = os.environ.get("TKEY_TEST_PASSPHRASE")
 
     try:
-        return TKeySign(test_app, secret=passphrase)
+        return TKeySign(test_app, secret=passphrase, serial_number=serial_number)
     except TKeyNotFoundError:
         pytest.fail("TKey device not found. Please ensure it is plugged in.")
     except TKeyAppError as e:
@@ -75,15 +76,17 @@ def device_signer() -> Generator[TKeySign, None, None]:
 def test_device_connections() -> None:
     """Device can be connected to several times, but not concurrently"""
     with _test_signer() as signer:
+        device = signer.device
         serial_number = signer.serial_number
+
+    assert TKeyDevice(device, serial_number) in TKeySign.list_devices()
 
     with _test_signer():
         pass
 
     if serial_number is not None:
-        binary = TEST_BIN_PATH.read_bytes()
-        test_app = SignApp(binary, 3, ("tk1", "pqnt"), 2420, 1312)
-        with TKeySign(test_app, serial_number=serial_number) as by_serial:
+        with _test_signer(serial_number=serial_number) as by_serial:
+            assert by_serial.device == device
             assert by_serial.serial_number == serial_number
 
     with _test_signer(), pytest.raises(TKeyDeviceBusyError, match=" is busy"):

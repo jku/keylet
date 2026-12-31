@@ -36,15 +36,26 @@ from keylet.tkey import (
 )
 from keylet.tkey_sign import SignableMessage, SignApp, SignRsp, TKeySign
 
-_REAL_FIND_DEVICE = TKey._find_device
+
+def _make_port(
+    device: str,
+    serial_number: str | None = None,
+    vid: int = TKEY_USB_VID,
+    pid: int = TKEY_USB_PID,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        device=device,
+        serial_number=serial_number,
+        vid=vid,
+        pid=pid,
+    )
 
 
 @pytest.fixture(autouse=True)
-def mock_find_device() -> Generator[MagicMock, None, None]:
-    with patch.object(
-        TKey,
-        "_find_device",
-        return_value=TKeyDevice("/dev/ttyACM0", "test-serial"),
+def mock_comports() -> Generator[MagicMock, None, None]:
+    with patch(
+        "keylet.tkey.list_ports.comports",
+        return_value=[_make_port("/dev/ttyACM0", "test-serial")],
     ) as mock:
         yield mock
 
@@ -102,14 +113,11 @@ class MockStreamConnection:
 
 
 @patch.object(TKey, "_get_connection")
-def test_tkey_init_and_disconnect(
-    mock_get_connection: MagicMock, mock_find_device: MagicMock
-) -> None:
+def test_tkey_init_and_disconnect(mock_get_connection: MagicMock) -> None:
     mock_conn = MagicMock()
     mock_get_connection.return_value = mock_conn
 
-    tkey = TKey(device=None)
-    mock_find_device.assert_called_once_with(None, None)
+    tkey = TKey()
     assert tkey.device == "/dev/ttyACM0"
     assert tkey.serial_number == "test-serial"
     mock_get_connection.assert_called_once_with(
@@ -121,97 +129,137 @@ def test_tkey_init_and_disconnect(
     mock_conn.close.assert_called_once()
 
 
-def _make_port(
-    device: str,
-    serial_number: str | None = None,
-    vid: int = TKEY_USB_VID,
-    pid: int = TKEY_USB_PID,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        device=device,
-        serial_number=serial_number,
-        vid=vid,
-        pid=pid,
-    )
+def test_list_devices_filters_normalizes_and_sorts(mock_comports: MagicMock) -> None:
+    mock_comports.return_value = []
+    assert TKey.list_devices() == []
 
-
-def test_list_devices_filters_and_sorts() -> None:
-    ports = [
+    mock_comports.return_value = [
+        _make_port("/dev/ttyACM2", ""),
         _make_port("/dev/ttyACM1", "serial-b"),
-        _make_port("/dev/ttyUSB0", "other", vid=0x1234, pid=0x5678),
+        _make_port("/dev/ttyUSB0", "other-both", vid=0x1234, pid=0x5678),
+        _make_port("/dev/ttyUSB1", "other-pid", vid=TKEY_USB_VID, pid=0x5678),
+        _make_port("/dev/ttyUSB2", "other-vid", vid=0x1234, pid=TKEY_USB_PID),
         _make_port("/dev/ttyACM0", "serial-a"),
+        _make_port("/dev/ttyACM3", None),
     ]
-    with patch("keylet.tkey.list_ports.comports", return_value=ports):
-        assert TKey.list_devices() == [
-            TKeyDevice("/dev/ttyACM0", "serial-a"),
-            TKeyDevice("/dev/ttyACM1", "serial-b"),
-        ]
+    assert TKey.list_devices() == [
+        TKeyDevice("/dev/ttyACM0", "serial-a"),
+        TKeyDevice("/dev/ttyACM1", "serial-b"),
+        TKeyDevice("/dev/ttyACM2", None),
+        TKeyDevice("/dev/ttyACM3", None),
+    ]
 
 
-def test_find_device_single_and_multi() -> None:
-    dev_a = TKeyDevice("/dev/ttyACM0", "serial-a")
-    dev_b = TKeyDevice("/dev/ttyACM1", "serial-b")
+@patch.object(TKey, "_get_connection")
+def test_tkey_device_selection(
+    mock_get_connection: MagicMock, mock_comports: MagicMock
+) -> None:
+    mock_get_connection.return_value = MockStreamConnection(reads=[])
+    port_a = _make_port("/dev/ttyACM0", "serial-a")
+    port_b = _make_port("/dev/ttyACM1", "serial-b")
+    port_no_serial = _make_port("/dev/ttyACM2", None)
+    port_empty_serial = _make_port("/dev/ttyACM3", "")
 
     # 0 devices
-    with (
-        patch.object(TKey, "list_devices", return_value=[]),
-        pytest.raises(TKeyNotFoundError, match="No TKey devices found"),
-    ):
-        _REAL_FIND_DEVICE(None, None)
+    mock_comports.return_value = []
+    with pytest.raises(TKeyNotFoundError, match="No TKey devices found"):
+        TKey()
+    with pytest.raises(TKeyNotFoundError, match=r"'serial-a' not found$"):
+        TKey(serial_number="serial-a")
 
     # 1 device auto-detected
-    with patch.object(TKey, "list_devices", return_value=[dev_a]):
-        assert _REAL_FIND_DEVICE(None, None) == dev_a
+    mock_comports.return_value = [port_a]
+    tkey = TKey()
+    assert tkey.device == "/dev/ttyACM0"
+    assert tkey.serial_number == "serial-a"
 
     # Multiple devices without selector raises TKeyMultipleDevicesError
-    with (
-        patch.object(TKey, "list_devices", return_value=[dev_a, dev_b]),
-        pytest.raises(
-            TKeyMultipleDevicesError,
-            match=r"Multiple TKey devices found.*serial-a.*serial-b",
+    mock_comports.return_value = [port_a, port_b, port_no_serial]
+    with pytest.raises(
+        TKeyMultipleDevicesError,
+        match=(
+            r"Multiple TKey devices found "
+            r"\(/dev/ttyACM0 \(serial-a\), /dev/ttyACM1 \(serial-b\), /dev/ttyACM2\)"
         ),
     ):
-        _REAL_FIND_DEVICE(None, None)
+        TKey()
 
     # Select by device path or serial number when multiple devices are connected
-    with patch.object(TKey, "list_devices", return_value=[dev_a, dev_b]):
-        assert _REAL_FIND_DEVICE("/dev/ttyACM1", None) == dev_b
-        assert _REAL_FIND_DEVICE(None, "serial-b") == dev_b
-        assert _REAL_FIND_DEVICE("/dev/ttyACM0", "serial-a") == dev_a
+    mock_comports.return_value = [port_a, port_b, port_no_serial, port_empty_serial]
+    tkey = TKey(device="/dev/ttyACM1")
+    assert tkey.device == "/dev/ttyACM1"
+    assert tkey.serial_number == "serial-b"
 
-        with pytest.raises(TKeyNotFoundError, match="does not match serial number"):
-            _REAL_FIND_DEVICE("/dev/ttyACM0", "serial-b")
+    tkey = TKey(serial_number="serial-b")
+    assert tkey.device == "/dev/ttyACM1"
+    assert tkey.serial_number == "serial-b"
 
-        with pytest.raises(
-            TKeyNotFoundError,
-            match=r"serial-missing not found \(found: serial-a, serial-b\)",
-        ):
-            _REAL_FIND_DEVICE(None, "serial-missing")
+    tkey = TKey(device="/dev/ttyACM0", serial_number="serial-a")
+    assert tkey.device == "/dev/ttyACM0"
+    assert tkey.serial_number == "serial-a"
 
-        with pytest.raises(TKeyNotFoundError, match="/dev/ttyACM9 not found"):
-            _REAL_FIND_DEVICE("/dev/ttyACM9", None)
+    with pytest.raises(TKeyNotFoundError, match="does not match serial number"):
+        TKey(device="/dev/ttyACM0", serial_number="serial-b")
 
-    # Duplicate serial numbers raises TKeyMultipleDevicesError
-    dup_b = TKeyDevice("/dev/ttyACM1", "serial-a")
-    with (
-        patch.object(TKey, "list_devices", return_value=[dev_a, dup_b]),
-        pytest.raises(TKeyMultipleDevicesError, match="serial number serial-a"),
+    # Fail closed when target device has no serial number
+    with pytest.raises(TKeyNotFoundError, match="does not match serial number"):
+        TKey(device="/dev/ttyACM2", serial_number="serial-a")
+
+    # Empty serial_number does not match devices with missing/empty USB serial
+    with pytest.raises(TKeyNotFoundError, match=r"'' not found"):
+        TKey(serial_number="")
+
+    with pytest.raises(
+        TKeyNotFoundError,
+        match=r"'serial-missing' not found \(found: serial-a, serial-b\)",
     ):
-        _REAL_FIND_DEVICE(None, "serial-a")
+        TKey(serial_number="serial-missing")
+
+    with pytest.raises(TKeyNotFoundError, match="/dev/ttyACM9 not found"):
+        TKey(device="/dev/ttyACM9")
+
+    # Serial search when connected device has no serial number
+    mock_comports.return_value = [port_no_serial]
+    with pytest.raises(TKeyNotFoundError, match=r"'serial-a' not found$"):
+        TKey(serial_number="serial-a")
+
+    # Duplicate serial numbers raises TKeyMultipleDevicesError unless device is given
+    dup_b = _make_port("/dev/ttyACM1", "serial-a")
+    mock_comports.return_value = [port_a, dup_b]
+    with pytest.raises(
+        TKeyMultipleDevicesError,
+        match=r"serial number 'serial-a' \(/dev/ttyACM0, /dev/ttyACM1\)",
+    ):
+        TKey(serial_number="serial-a")
+
+    tkey = TKey(device="/dev/ttyACM1", serial_number="serial-a")
+    assert tkey.device == "/dev/ttyACM1"
+    assert tkey.serial_number == "serial-a"
 
 
 @patch.object(TKeySign, "_get_connection")
-def test_tkey_sign_forwards_serial_number(
-    mock_get_connection: MagicMock, mock_find_device: MagicMock
+def test_tkey_sign_device_selection(
+    mock_get_connection: MagicMock, mock_comports: MagicMock
 ) -> None:
+    mock_comports.return_value = [
+        _make_port("/dev/ttyACM0", "serial-a"),
+        _make_port("/dev/ttyACM1", "serial-b"),
+    ]
     mock_get_connection.return_value = MockStreamConnection(reads=[])
     app = SignApp(b"mock_app", 3, ("tk1", "pqsn"), 64, 128)
+
+    with pytest.raises(TKeyMultipleDevicesError):
+        TKeySign(app=app)
+    mock_get_connection.assert_not_called()
+
     with patch.object(TKeySign, "load_app", return_value=True):
         signer = TKeySign(app=app, serial_number="serial-b")
 
-    mock_find_device.assert_called_once_with(None, "serial-b")
-    assert signer.device == "/dev/ttyACM0"
-    assert signer.serial_number == "test-serial"
+    mock_get_connection.assert_called_once_with(
+        "/dev/ttyACM1", baudrate=62500, timeout=5.0
+    )
+    assert signer.device == "/dev/ttyACM1"
+    assert signer.serial_number == "serial-b"
 
 
 @patch.object(TKey, "_get_connection")
