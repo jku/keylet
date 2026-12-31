@@ -12,7 +12,13 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA44PublicKey
 
-from keylet import SignApp, TKeyNotFoundError, TKeySign, TKeyUnexpectedAppError
+from keylet import (
+    SignApp,
+    TKeyMultipleDevicesError,
+    TKeyNotFoundError,
+    TKeySign,
+    TKeyUnexpectedAppError,
+)
 
 
 @contextmanager
@@ -26,9 +32,7 @@ def _app_signer(args: argparse.Namespace) -> Generator[TKeySign, None, None]:
         with TKeySign(app, secret=secret or None) as signer:
             print(f"Using {args.type} device app with digest {app.digest[:7]}")
             yield signer
-    except TKeyNotFoundError as e:
-        sys.exit(f"Error: {e}")
-    except TKeyUnexpectedAppError as e:
+    except (TKeyMultipleDevicesError, TKeyNotFoundError, TKeyUnexpectedAppError) as e:
         sys.exit(f"Error: {e}")
 
 

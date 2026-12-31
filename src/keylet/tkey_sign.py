@@ -221,6 +221,10 @@ class TKeySign(TKey):
     [tkey-pq-device-signer protocol](https://github.com/tillitis/tkey-pq-device-signer)
     but is also compatible with the
     [tkey-device-signer protocol](https://github.com/tillitis/tkey-device-signer).
+
+    Attributes:
+        device: Connected serial port path (e.g., `/dev/ttyACM0`).
+        serial_number: USB serial number of the connected device, if exposed.
     """
 
     def __init__(
@@ -230,13 +234,20 @@ class TKeySign(TKey):
         secret: str | None = None,
         *,
         require_firmware_mode: bool = False,
+        serial_number: str | None = None,
     ) -> None:
         """Initialize the TKey signing client.
 
         If the TKey device is in firmware mode, this will automatically load the
         application binary. If the device is already running an application (and
         require_firmware_mode is not set), verifies that the running application
-        matches the expected name and version.
+        matches the expected name and version. If both `device` and
+        `serial_number` are given, verifies that the device at that path has
+        the expected USB serial number.
+
+        Note that USB serial number is purely a user experience helper and not
+        an authentication mechanism: `get_pubkey()` is still the only way to
+        ensure correct key is being used.
 
         Args:
             app: The SignApp configuration containing the binary and metadata.
@@ -246,16 +257,20 @@ class TKeySign(TKey):
                 for key derivation.
             require_firmware_mode: If True, fail if the device is not in firmware
                 mode instead of attempting to use an already running application.
+            serial_number: Optional USB serial number to select a specific TKey
+                device.
 
         Raises:
-            TKeyNotFoundError: If the TKey device cannot be found.
+            TKeyNotFoundError: If no matching TKey device can be found.
+            TKeyMultipleDevicesError: If multiple TKey devices match and selection
+                is ambiguous.
             TKeyNotInFirmwareModeError: when require_firmware_mode is set and the
                 device is not in firmware mode.
             TKeyUnexpectedAppError: If loading the application fails or the device is
                 running a mismatched application.
             TKeyError: For other connection or initialization failures.
         """
-        super().__init__(device)
+        super().__init__(device, serial_number=serial_number)
         self.key_size = app.key_size
         self.sig_size = app.sig_size
         self.name = app.name

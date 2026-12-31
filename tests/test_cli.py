@@ -5,6 +5,9 @@ import argparse
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from keylet import TKeyMultipleDevicesError
 from keylet.bin.cli import _app_signer, cmd_sign
 
 
@@ -52,6 +55,21 @@ def test_app_signer_with_passphrase() -> None:
             "Enter passphrase (press Enter for none): "
         )
         mock_tkeysign.assert_called_once_with(mock_app, secret="mysecret")
+
+
+def test_app_signer_exits_on_multiple_devices() -> None:
+    args = argparse.Namespace(type="ml-dsa", digest=None)
+    with (
+        patch("keylet.bin.cli.SignApp.load_mldsa"),
+        patch(
+            "keylet.bin.cli.TKeySign",
+            side_effect=TKeyMultipleDevicesError("Multiple TKey devices found"),
+        ),
+        patch("keylet.bin.cli.getpass.getpass", return_value=""),
+        pytest.raises(SystemExit, match="Error: Multiple TKey devices found"),
+        _app_signer(args),
+    ):
+        pass
 
 
 def test_cmd_sign_streams_file(tmp_path: Path) -> None:
